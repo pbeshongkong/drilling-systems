@@ -1,0 +1,776 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PBES-Shatin 保齡球鑽孔參數系統</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body {
+      background-color: #1e2329;
+      color: #f3f4f6;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    }
+    .val-orange {
+      background-color: #c2591b;
+      color: #ffffff;
+      font-weight: 700;
+    }
+    .val-dark {
+      background-color: #2b3139;
+      color: #ffffff;
+      font-weight: 600;
+    }
+    .val-blue {
+      background-color: #0e639c;
+      color: #ffffff;
+      font-weight: 700;
+    }
+    .hole-circle {
+      border: 2.5px solid #e5e7eb;
+      border-radius: 9999px;
+      background: radial-gradient(circle at 35% 35%, #d96b27, #9e420c);
+      box-shadow: inset 0 2px 6px rgba(0,0,0,0.45), 0 4px 10px rgba(0,0,0,0.35);
+    }
+    @media print {
+      .no-print { display: none !important; }
+      body { background-color: #1e2329 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    }
+  </style>
+</head>
+<body class="min-h-screen p-3 md:p-6">
+
+  <!-- 頂部控制列 -->
+  <div class="no-print max-w-7xl mx-auto mb-5 bg-[#282e36] border border-gray-700 rounded-xl p-4 shadow-lg flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-4">
+    <div class="flex items-center gap-3">
+      <div class="w-10 h-10 rounded-lg bg-orange-600 flex items-center justify-center font-bold text-xl text-white shadow">🎳</div>
+      <div>
+        <h1 class="text-lg font-bold text-white leading-tight">PBES-Shatin 鑽孔參數查詢系統</h1>
+        <p class="text-xs text-gray-400" id="connectionStatus">⏳ 正在連線 Google Sheet...</p>
+      </div>
+    </div>
+
+    <!-- 搜尋與版本選擇 -->
+    <div class="flex flex-wrap items-center gap-3">
+      <div class="relative flex-1 sm:w-64">
+        <input
+          type="text"
+          id="searchInput"
+          list="playerList"
+          placeholder="輸入或選擇球員姓名 / 電話..."
+          class="w-full bg-[#1a1f24] border border-gray-600 rounded-lg px-3.5 py-2 text-sm text-white placeholder-gray-400 focus:outline-none focus:border-orange-500"
+        />
+        <datalist id="playerList"></datalist>
+      </div>
+
+      <div class="flex items-center gap-2 bg-[#1a1f24] border border-gray-600 rounded-lg px-3 py-1.5">
+        <span class="text-xs text-gray-400 whitespace-nowrap">手位紀錄：</span>
+        <select id="versionSelect" class="bg-transparent text-sm font-semibold text-orange-400 focus:outline-none cursor-pointer">
+          <option value="">-- 載入中 --</option>
+        </select>
+      </div>
+
+      <button onclick="openNewRecordModal()" class="bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold px-4 py-2 rounded-lg transition shadow cursor-pointer">
+        + 新增 / 更新手位
+      </button>
+
+      <button onclick="window.print()" class="bg-gray-700 hover:bg-gray-600 text-white text-sm font-medium px-3 py-2 rounded-lg transition cursor-pointer" title="列印或存為PDF">
+        🖨️ 列印
+      </button>
+
+      <button onclick="openApiModal()" class="bg-gray-700 hover:bg-gray-600 text-white text-sm font-medium px-3 py-2 rounded-lg transition cursor-pointer" title="設定 Google Sheet 連結">
+        ⚙️ API 設定
+      </button>
+    </div>
+  </div>
+
+  <!-- 主顯示卡片 -->
+  <div id="mainBoard" class="max-w-7xl mx-auto bg-[#4b4e53] border-2 border-gray-600 rounded-xl shadow-2xl overflow-hidden">
+    
+    <!-- 頂部標題列 -->
+    <div class="bg-[#3d4045] px-6 py-4 border-b border-gray-600 flex flex-col sm:flex-row justify-between items-center gap-2">
+      <div class="text-2xl font-extrabold tracking-wide text-white">PBES-Shatin</div>
+      <div class="text-3xl font-extrabold tracking-wide text-white" id="disp_HeaderName">-</div>
+      <div class="text-xs bg-black/30 px-3 py-1 rounded-full text-gray-300" id="disp_RecordBadge">最新紀錄</div>
+    </div>
+
+    <!-- 核心左右雙欄佈局 -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 p-6">
+
+      <!-- 左側欄 (佔 4 欄)：基本資料 + 鑽孔參數 + 備註 -->
+      <div class="lg:col-span-4 flex flex-col justify-between space-y-6">
+        
+        <!-- 基本資料表 -->
+        <div class="grid grid-cols-12 gap-y-1 text-sm items-center">
+          <div class="col-span-5 text-gray-100 font-medium py-1">Name</div>
+          <div class="col-span-7 val-orange px-3 py-1.5 rounded-sm" id="disp_Name">-</div>
+
+          <div class="col-span-5 text-gray-100 font-medium py-1">Mobile</div>
+          <div class="col-span-7 val-orange px-3 py-1.5 rounded-sm" id="disp_Mobile">-</div>
+
+          <div class="col-span-5 text-gray-100 font-medium py-1">Sex</div>
+          <div class="col-span-7 val-orange px-3 py-1.5 rounded-sm" id="disp_Sex">-</div>
+
+          <div class="col-span-5 text-gray-100 font-medium py-1">PAP</div>
+          <div class="col-span-7 val-orange px-3 py-1.5 rounded-sm min-h-[32px]" id="disp_PAP">-</div>
+
+          <div class="col-span-5 text-gray-100 font-medium py-1">L & R Hands</div>
+          <div class="col-span-7 val-orange px-3 py-1.5 rounded-sm" id="disp_Hand">-</div>
+
+          <div class="col-span-5 text-gray-100 font-medium py-1">Date:</div>
+          <div class="col-span-7 val-orange px-3 py-1.5 rounded-sm" id="disp_Date">-</div>
+        </div>
+
+        <!-- 鑽孔參數表 -->
+        <div class="grid grid-cols-12 gap-y-1 text-sm items-center">
+          <div class="col-span-4 text-gray-200 py-1">鑽孔次序</div>
+          <div class="col-span-5 text-gray-100 font-medium py-1">Drilling Order</div>
+          <div class="col-span-3 val-orange text-center py-1.5 rounded-sm" id="disp_DrillingOrder">-</div>
+
+          <div class="col-span-4 text-gray-200 py-1">橢圓左右邊數</div>
+          <div class="col-span-5 text-gray-100 font-medium py-1">L1, L2, R1 or R2</div>
+          <div class="col-span-3 val-orange text-center py-1.5 rounded-sm" id="disp_OvalSides">-</div>
+
+          <div class="col-span-4 text-gray-200 py-1">橢圓鑽咀</div>
+          <div class="col-span-5 text-gray-100 font-medium py-1">Drill Tip Size</div>
+          <div class="col-span-3 val-dark text-center py-1.5 rounded-sm" id="disp_DrillTipSize">-</div>
+
+          <div class="col-span-4 text-gray-200 py-1">橢圓角度</div>
+          <div class="col-span-5 text-gray-100 font-medium py-1">Oval Degree</div>
+          <div class="col-span-3 val-orange text-center py-1.5 rounded-sm" id="disp_OvalDegree">-</div>
+
+          <div class="col-span-4 text-gray-200 py-1">橢圓闊度</div>
+          <div class="col-span-5 text-gray-100 font-medium py-1">Oval Width</div>
+          <div class="col-span-3 val-orange text-center py-1.5 rounded-sm" id="disp_OvalWidth">-</div>
+
+          <div class="col-span-4 text-gray-200 py-1">移除距離</div>
+          <div class="col-span-5 text-gray-100 font-medium py-1">Remove Distance</div>
+          <div class="col-span-3 val-dark text-center py-1.5 rounded-sm" id="disp_RemoveDistance">-</div>
+
+          <div class="col-span-4 text-gray-200 py-1">偏差距補償</div>
+          <div class="col-span-5 text-gray-100 font-medium py-1">Drill Tip Gap</div>
+          <div class="col-span-3 val-dark text-center py-1.5 rounded-sm" id="disp_DrillTipGap">-</div>
+
+          <div class="col-span-4 text-gray-200 py-1">實際移除</div>
+          <div class="col-span-5 text-gray-100 font-medium py-1">Actual Removal</div>
+          <div class="col-span-3 val-dark text-center py-1.5 rounded-sm" id="disp_ActualRemoval">-</div>
+        </div>
+
+        <!-- 底部備註區 -->
+        <div class="bg-[#0e4f6e] border border-[#19729c] rounded-lg p-4 min-h-[120px]">
+          <div class="text-sm font-bold text-cyan-200 mb-1">Ball Remark: <span class="text-white font-normal ml-1" id="disp_BallRemark">-</span></div>
+          <div class="text-sm font-bold text-cyan-200">FOS: <span class="text-white font-normal ml-1" id="disp_FOS">-</span></div>
+        </div>
+      </div>
+
+      <!-- 右側欄 (佔 8 欄)：三孔指距幾何圖 -->
+      <div class="lg:col-span-8 bg-[#42454a] border border-gray-600 rounded-xl p-5 flex flex-col justify-between">
+        
+        <!-- 上半部：中指 (M) 與 無名指 (R) -->
+        <div class="grid grid-cols-12 gap-2 items-center">
+          
+          <!-- 中指左側 Pitch -->
+          <div class="col-span-12 sm:col-span-3 flex flex-col items-center sm:items-end justify-center mb-2 sm:mb-0">
+            <div id="pitchBox_M" class="w-full max-w-[210px] shadow"></div>
+          </div>
+
+          <!-- 中指孔 (M) + Bridge + 無名指孔 (R) -->
+          <div class="col-span-12 sm:col-span-6 flex items-center justify-center gap-3">
+            
+            <!-- 中指 M -->
+            <div class="flex flex-col items-center">
+              <div class="text-xs text-gray-300 font-semibold">Grip Size</div>
+              <div class="text-sm font-bold text-white" id="disp_M_GripSize">-</div>
+              <div class="text-xs text-orange-300 font-semibold mb-1.5" id="disp_M_GripSub">-</div>
+              <div class="hole-circle w-28 h-28 flex flex-col items-center justify-between py-1.5 text-white">
+                <span class="text-xs font-extrabold tracking-wider bg-black/30 px-2 rounded-full">M</span>
+                <span class="text-base font-bold" id="disp_M_HoleTop">-</span>
+                <span class="text-sm font-semibold text-orange-100" id="disp_M_HoleBot">-</span>
+              </div>
+            </div>
+
+            <!-- Bridge 間距 -->
+            <div class="flex flex-col items-center justify-center pt-12">
+              <span class="text-[10px] text-gray-300 uppercase tracking-wider mb-0.5">Bridge</span>
+              <div class="val-orange px-2.5 py-1.5 rounded text-sm shadow" id="disp_Bridge">-</div>
+            </div>
+
+            <!-- 無名指 R -->
+            <div class="flex flex-col items-center">
+              <div class="text-xs text-gray-300 font-semibold">Grip Size</div>
+              <div class="text-sm font-bold text-white" id="disp_R_GripSize">-</div>
+              <div class="text-xs text-orange-300 font-semibold mb-1.5" id="disp_R_GripSub">-</div>
+              <div class="hole-circle w-28 h-28 flex flex-col items-center justify-between py-1.5 text-white">
+                <span class="text-xs font-extrabold tracking-wider bg-black/30 px-2 rounded-full">R</span>
+                <span class="text-base font-bold" id="disp_R_HoleTop">-</span>
+                <span class="text-sm font-semibold text-orange-100" id="disp_R_HoleBot">-</span>
+              </div>
+            </div>
+
+          </div>
+
+          <!-- 無名指右側 Pitch -->
+          <div class="col-span-12 sm:col-span-3 flex flex-col items-center sm:items-start justify-center mt-2 sm:mt-0">
+            <div id="pitchBox_R" class="w-full max-w-[210px] shadow"></div>
+          </div>
+
+        </div>
+
+        <!-- 中間部：Span 數據區 -->
+        <div class="my-5 space-y-2 w-full">
+          
+          <!-- Full Span -->
+          <div class="grid grid-cols-12 items-center gap-2 text-sm">
+            <div class="col-span-12 sm:col-span-4 text-center sm:text-right pr-2 font-semibold text-gray-100">Full Span <span class="text-xs text-gray-300 font-normal">(Grip to Thumb)</span></div>
+            <div class="col-span-12 sm:col-span-4 grid grid-cols-2 gap-3">
+              <div class="val-orange text-center py-1.5 rounded-sm" id="disp_M_FullSpan">-</div>
+              <div class="val-orange text-center py-1.5 rounded-sm" id="disp_R_FullSpan">-</div>
+            </div>
+            <div class="hidden sm:block sm:col-span-4"></div>
+          </div>
+
+          <!-- Finger bit to Thumb hole -->
+          <div class="grid grid-cols-12 items-center gap-2 text-sm">
+            <div class="col-span-12 sm:col-span-4 text-center sm:text-right pr-2 font-semibold text-gray-100">Finger bit to Thumb hole</div>
+            <div class="col-span-12 sm:col-span-4 grid grid-cols-2 gap-3">
+              <div class="val-orange text-center py-1.5 rounded-sm" id="disp_M_FingerToThumb">-</div>
+              <div class="val-orange text-center py-1.5 rounded-sm" id="disp_R_FingerToThumb">-</div>
+            </div>
+            <div class="hidden sm:block sm:col-span-4"></div>
+          </div>
+
+          <!-- 視覺導引線 -->
+          <div class="grid grid-cols-12 items-center text-center text-gray-300 font-bold text-sm pt-1">
+            <div class="hidden sm:block sm:col-span-4"></div>
+            <div class="col-span-12 sm:col-span-4 tracking-[0.6em]">\  /</div>
+            <div class="hidden sm:block sm:col-span-4"></div>
+          </div>
+
+          <!-- Drill bit or Outer Sleeve 橫條與右側 Pitch -->
+          <div class="grid grid-cols-12 items-center gap-2 text-sm">
+            <div class="col-span-12 sm:col-span-4 text-center sm:text-right pr-2 font-semibold text-gray-100">Finger bit to Outer Span</div>
+            
+            <!-- 中央三格 -->
+            <div class="col-span-12 sm:col-span-4">
+              <div class="val-blue text-center py-1 text-xs rounded-t-sm border-b border-blue-400">Drill bit or Outer Sleeve</div>
+              <div class="grid grid-cols-3 text-center">
+                <div class="val-dark py-1.5 border-r border-gray-600" id="disp_TM_OuterSpan">-</div>
+                <div class="val-blue py-1.5" id="disp_OuterSleeveMid">-</div>
+                <div class="val-dark py-1.5 border-l border-gray-600" id="disp_TR_OuterSpan">-</div>
+              </div>
+              <div class="grid grid-cols-3 text-center text-xs font-bold text-gray-200 mt-1">
+                <div>TM</div>
+                <div class="tracking-[0.4em]">\ /</div>
+                <div>TR</div>
+              </div>
+            </div>
+
+            <!-- 右側 Outer Sleeve Pitch -->
+            <div class="col-span-12 sm:col-span-4 flex flex-col items-center">
+              <div class="text-xs text-gray-200 font-semibold mb-1">Outer Sleeve Pitch</div>
+              <div id="pitchBox_Outer" class="w-full max-w-[210px] shadow"></div>
+            </div>
+          </div>
+
+        </div>
+
+        <!-- 下半部：拇指 (T) 與 Right Hand Two Side Oval -->
+        <div class="grid grid-cols-12 gap-3 items-center pt-2 border-t border-gray-600/60">
+          
+          <!-- 左側 Slug & Oval CTR -->
+          <div class="col-span-12 sm:col-span-4 flex flex-col items-center sm:items-end justify-center space-y-1.5 text-sm">
+            <div class="flex items-center gap-2">
+              <span class="text-gray-200 font-medium">Slug</span>
+              <span class="font-bold text-white bg-black/25 px-2.5 py-0.5 rounded" id="disp_SlugSize">-</span>
+            </div>
+            <div class="flex items-center gap-2">
+              <span class="text-gray-200 font-medium">Oval CTR Drill bit</span>
+              <span class="val-dark px-2.5 py-1 rounded-sm" id="disp_OvalCTR">-</span>
+            </div>
+          </div>
+
+          <!-- 中央拇指孔 (T) -->
+          <div class="col-span-12 sm:col-span-4 flex justify-center">
+            <div class="hole-circle w-28 h-28 flex flex-col items-center justify-between py-1.5 text-white">
+              <span class="text-xs font-extrabold tracking-wider bg-black/30 px-2 rounded-full">T</span>
+              <span class="text-base font-bold" id="disp_T_HoleTop">-</span>
+              <span class="text-sm font-semibold text-orange-100" id="disp_T_HoleBot">-</span>
+            </div>
+          </div>
+
+          <!-- 右側拇指 Pitch -->
+          <div class="col-span-12 sm:col-span-4 flex justify-center sm:justify-start">
+            <div id="pitchBox_T" class="w-full max-w-[210px] shadow"></div>
+          </div>
+
+        </div>
+
+        <!-- 最底部：Right Hand Two Side Oval -->
+        <div class="mt-4 pt-3 border-t border-gray-600/60">
+          <div class="text-center text-sm font-bold text-gray-100 mb-2">Right Hand Two Side 右手兩邊 Oval</div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-xl mx-auto">
+            <!-- R2LH -->
+            <div class="bg-[#35383d] border border-gray-500 rounded p-2.5 grid grid-cols-12 items-center text-sm">
+              <div class="col-span-4 font-bold text-center text-orange-300">R2LH</div>
+              <div class="col-span-8 space-y-1">
+                <div class="flex justify-between px-3"><span class="text-gray-300 font-semibold">X,C</span><span class="font-bold text-white" id="disp_R2LH_X">-</span></div>
+                <div class="flex justify-between px-3"><span class="text-gray-300 font-semibold">Y,C</span><span class="font-bold text-white" id="disp_R2LH_Y">-</span></div>
+              </div>
+            </div>
+            <!-- R2RH -->
+            <div class="bg-[#35383d] border border-gray-500 rounded p-2.5 grid grid-cols-12 items-center text-sm">
+              <div class="col-span-4 font-bold text-center text-orange-300">R2RH</div>
+              <div class="col-span-8 space-y-1">
+                <div class="flex justify-between px-3"><span class="text-gray-300 font-semibold">X,C</span><span class="font-bold text-white" id="disp_R2RH_X">-</span></div>
+                <div class="flex justify-between px-3"><span class="text-gray-300 font-semibold">Y,C</span><span class="font-bold text-white" id="disp_R2RH_Y">-</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </div>
+
+  <!-- 彈窗 1：API 網址設定 -->
+  <div id="apiModal" class="fixed inset-0 bg-black/75 hidden items-center justify-center p-4 z-50">
+    <div class="bg-[#282e36] border border-gray-600 rounded-xl max-w-lg w-full p-6 shadow-2xl">
+      <h2 class="text-lg font-bold text-white mb-2">⚙️ 設定 Google Sheets API 網址</h2>
+      <p class="text-xs text-gray-300 mb-4 leading-relaxed">
+        請貼上你在 Google Apps Script 部署後取得的「網頁應用程式網址」（以 <code class="text-orange-400">/exec</code> 結尾）。設定後會自動保存在此瀏覽器中。
+      </p>
+      <input type="url" id="apiUrlInput" placeholder="https://script.google.com/macros/s/...../exec" class="w-full bg-[#1a1f24] border border-gray-600 rounded-lg px-3 py-2.5 text-sm text-white mb-4 focus:outline-none focus:border-orange-500" />
+      <div class="flex justify-end gap-2">
+        <button onclick="closeApiModal()" class="px-4 py-2 rounded-lg bg-gray-700 hover:bg-gray-600 text-sm text-white cursor-pointer">取消</button>
+        <button onclick="saveApiUrl()" class="px-4 py-2 rounded-lg bg-orange-600 hover:bg-orange-500 text-sm font-bold text-white cursor-pointer">儲存並讀取資料</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 彈窗 2：新增 / 更新球員手位紀錄 -->
+  <div id="newRecordModal" class="fixed inset-0 bg-black/75 hidden items-center justify-center p-4 z-50 overflow-y-auto">
+    <div class="bg-[#282e36] border border-gray-600 rounded-xl max-w-4xl w-full p-6 shadow-2xl my-8 max-h-[90vh] overflow-y-auto">
+      <div class="flex justify-between items-center border-b border-gray-700 pb-3 mb-4">
+        <div>
+          <h2 class="text-lg font-bold text-white">+ 新增 / 更新球員手位紀錄</h2>
+          <p class="text-xs text-gray-400">🔒 標示「自動換算」的欄位已鎖定，只需輸入對應分數或距離，小數數值會即時自動同步。</p>
+        </div>
+        <button onclick="closeNewRecordModal()" class="text-gray-400 hover:text-white text-xl font-bold cursor-pointer">✕</button>
+      </div>
+
+      <form id="recordForm" class="space-y-5 text-xs">
+        <div id="dynamicFormFields" class="grid grid-cols-2 sm:grid-cols-4 gap-3"></div>
+        <div class="flex justify-end gap-3 pt-4 border-t border-gray-700">
+          <button type="button" onclick="closeNewRecordModal()" class="px-4 py-2 rounded-lg bg-gray-700 hover:bg-gray-600 text-sm text-white cursor-pointer">取消</button>
+          <button type="submit" id="submitRecordBtn" class="px-5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-sm font-bold text-white cursor-pointer">儲存到 Google Sheet</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    const DEFAULT_API_URL = 'https://script.google.com/macros/s/AKfycbxdQcOxkVhMasaU76yH8ax4Iw5w9Fp54NmJNuUIUKSGKxwIHscQLGm98BacbLgBERg0/exec';
+
+    // readonly: true 代表該欄位由公式自動計算並鎖定不可手動修改
+    const FIELDS = [
+      { key: 'Name', label: '姓名 Name' },
+      { key: 'Mobile', label: '電話 Mobile' },
+      { key: 'Sex', label: '性別 Sex' },
+      { key: 'PAP', label: 'PAP' },
+      { key: 'Hand', label: '左右手 Hand' },
+      { key: 'Date', label: '更新日期 (YYYY-MM-DD)' },
+      { key: 'DrillingOrder', label: '鑽孔次序' },
+      { key: 'OvalSides', label: '橢圓左右邊數' },
+      { key: 'DrillTipSize', label: '橢圓鑽咀' },
+      { key: 'OvalDegree', label: '橢圓角度' },
+      { key: 'OvalWidth', label: '橢圓闊度' },
+      { key: 'RemoveDistance', label: '移除距離' },
+      { key: 'DrillTipGap', label: '偏差距補償' },
+      { key: 'ActualRemoval', label: '實際移除 (🔒自動相加)', readonly: true },
+      { key: 'BallRemark', label: '球種備註 Ball Remark' },
+      { key: 'FOS', label: 'FOS' },
+      { key: 'M_GripSize', label: '中指 Grip Size' },
+      { key: 'M_GripSub', label: '中指括號數值' },
+      { key: 'M_HoleBot', label: '中指孔分數 (輸入分數)' },
+      { key: 'M_HoleTop', label: '中指孔小數 (🔒自動換算)', readonly: true },
+      { key: 'M_PitchTop', label: '中指上下 Pitch (正上/負下)' },
+      { key: 'M_PitchSide', label: '中指左右 Pitch (負左/正右)' },
+      { key: 'Bridge', label: 'Bridge 間距' },
+      { key: 'R_GripSize', label: '無名指 Grip Size' },
+      { key: 'R_GripSub', label: '無名指括號數值' },
+      { key: 'R_HoleBot', label: '無名指孔分數 (輸入分數)' },
+      { key: 'R_HoleTop', label: '無名指孔小數 (🔒自動換算)', readonly: true },
+      { key: 'R_PitchTop', label: '無名指上下 Pitch (正上/負下)' },
+      { key: 'R_PitchSide', label: '無名指左右 Pitch (負左/正右)' },
+      { key: 'M_FullSpan', label: '中指 Full Span' },
+      { key: 'R_FullSpan', label: '無名指 Full Span' },
+      { key: 'M_FingerToThumb', label: '中指 Finger to Thumb' },
+      { key: 'R_FingerToThumb', label: '無名指 Finger to Thumb' },
+      { key: 'TM_OuterSpan', label: 'TM Outer Span' },
+      { key: 'OuterSleeveMid', label: 'Drill bit / Outer Sleeve' },
+      { key: 'TR_OuterSpan', label: 'TR Outer Span' },
+      { key: 'OuterSleeve_PitchX', label: 'Outer Sleeve 左右 Pitch (負左/正右)' },
+      { key: 'OuterSleeve_PitchY', label: 'Outer Sleeve 上下 Pitch (正上/負下)' },
+      { key: 'SlugSize', label: 'Slug 尺寸' },
+      { key: 'OvalCTR', label: 'Oval CTR Drill bit' },
+      { key: 'T_HoleTop', label: '拇指孔分數 (輸入分數)' },
+      { key: 'T_HoleBot', label: '拇指孔小數 (🔒自動換算)', readonly: true },
+      { key: 'T_PitchX', label: '拇指左右 Pitch (負左/正右)' },
+      { key: 'T_PitchY', label: '拇指上下 Pitch (正上/負下)' },
+      { key: 'R2LH_X', label: 'R2LH X,C' },
+      { key: 'R2LH_Y', label: 'R2LH Y,C' },
+      { key: 'R2RH_X', label: 'R2RH X,C' },
+      { key: 'R2RH_Y', label: 'R2RH Y,C' }
+    ];
+
+    const SAMPLE_DATA = [{
+      Name: "Cherfy Lee", Mobile: "6662 9663", Sex: "M", PAP: "", Hand: "R", Date: "2026-08-23",
+      DrillingOrder: "TMR", OvalSides: "R2", DrillTipSize: "0.8125", OvalDegree: "40", OvalWidth: "0.9500",
+      RemoveDistance: "0.1375", DrillTipGap: "0.0200", ActualRemoval: "0.1575", BallRemark: "", FOS: "",
+      M_GripSize: "Vise P/O", M_GripSub: "45(4.5)", M_HoleTop: "0.9688", M_HoleBot: "31/32", M_PitchTop: "0.125", M_PitchSide: "-0.438",
+      Bridge: '1/4"', R_GripSize: "VISE P/O", R_GripSub: "43 (3.5)", R_HoleTop: "0.9688", R_HoleBot: "31/32", R_PitchTop: "0.125", R_PitchSide: "0.438",
+      M_FullSpan: "4 19/32", R_FullSpan: "4 21/32", M_FingerToThumb: "4 3/8", R_FingerToThumb: "4 7/16",
+      TM_OuterSpan: "4.063", OuterSleeveMid: "1.500", TR_OuterSpan: "4.125", OuterSleeve_PitchX: "-0.125", OuterSleeve_PitchY: "-0.438",
+      SlugSize: '1-1/4"', OvalCTR: "0.844", T_HoleTop: "13/16", T_HoleBot: "0.8125", T_PitchX: "-0.125", T_PitchY: "-0.438",
+      R2LH_X: "-0.1853", R2LH_Y: "-0.3869", R2RH_X: "-0.0647", R2RH_Y: "-0.4881"
+    }];
+
+    let allRecords = [];
+    let currentPlayerRecords = [];
+    let activeRecord = SAMPLE_DATA[0];
+
+    // 核心分數轉小數計算器（支援 31/32、1-1/32、1 1/32、1" 等格式）
+    function fractionToDecimal(raw) {
+      if (raw === undefined || raw === null) return '';
+      let str = String(raw).replace(/"/g, '').trim();
+      if (!str) return '';
+
+      // 處理帶分數，例如 "1-1/32" 或 "1 1/32"
+      let whole = 0;
+      let fracPart = str;
+      const mixedMatch = str.match(/^(-?\d+)[\s-]+(\d+\/\d+)$/);
+      if (mixedMatch) {
+        whole = parseFloat(mixedMatch[1]);
+        fracPart = mixedMatch[2];
+      }
+
+      if (fracPart.includes('/')) {
+        const parts = fracPart.split('/');
+        if (parts.length === 2) {
+          const num = parseFloat(parts[0]);
+          const den = parseFloat(parts[1]);
+          if (!isNaN(num) && !isNaN(den) && den !== 0) {
+            const sign = whole < 0 ? -1 : 1;
+            const total = whole + sign * (num / den);
+            return total.toFixed(4);
+          }
+        }
+        return '';
+      }
+
+      const numVal = parseFloat(str);
+      return !isNaN(numVal) ? numVal.toFixed(4) : '';
+    }
+
+    // 自動套用所有衍生小數欄位（確保讀取與顯示永遠同步）
+    function applyAutoCalculations(rec) {
+      const mDec = fractionToDecimal(rec.M_HoleBot);
+      if (mDec) rec.M_HoleTop = mDec;
+
+      const rDec = fractionToDecimal(rec.R_HoleBot);
+      if (rDec) rec.R_HoleTop = rDec;
+
+      const tDec = fractionToDecimal(rec.T_HoleTop);
+      if (tDec) rec.T_HoleBot = tDec;
+
+      const rem = parseFloat(rec.RemoveDistance);
+      const gap = parseFloat(rec.DrillTipGap);
+      if (!isNaN(rem) || !isNaN(gap)) {
+        rec.ActualRemoval = ((isNaN(rem) ? 0 : rem) + (isNaN(gap) ? 0 : gap)).toFixed(4);
+      }
+      return rec;
+    }
+
+    function getActiveApiUrl() {
+      const stored = localStorage.getItem('pbes_api_url');
+      if (stored && stored.startsWith('https://')) return stored;
+      return DEFAULT_API_URL;
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      buildFormInputs();
+      const apiUrl = getActiveApiUrl();
+      document.getElementById('apiUrlInput').value = apiUrl;
+      renderRecord(applyAutoCalculations({ ...SAMPLE_DATA[0] }), true);
+      fetchRecords(apiUrl);
+
+      document.getElementById('searchInput').addEventListener('input', (e) => {
+        const val = e.target.value.trim().toLowerCase();
+        if (!val) return;
+        const matched = allRecords.find(r =>
+          String(r.Name).toLowerCase() === val ||
+          String(r.Mobile).replace(/\s+/g, '') === val.replace(/\s+/g, '')
+        );
+        if (matched) selectPlayer(matched.Name);
+      });
+
+      document.getElementById('versionSelect').addEventListener('change', (e) => {
+        const idx = parseInt(e.target.value, 10);
+        if (!isNaN(idx) && currentPlayerRecords[idx]) {
+          renderRecord(currentPlayerRecords[idx], idx === 0);
+        }
+      });
+    });
+
+    async function fetchRecords(url) {
+      const statusEl = document.getElementById('connectionStatus');
+      statusEl.textContent = '⏳ 正在從 Google Sheet 同步資料...';
+      statusEl.className = 'text-xs text-yellow-400';
+      try {
+        const res = await fetch(url, { method: 'GET', redirect: 'follow' });
+        const json = await res.json();
+        if (json.status === 'success' && Array.isArray(json.data)) {
+          allRecords = json.data.map(row => {
+            if (row.Date && String(row.Date).includes('T')) {
+              const d = new Date(row.Date);
+              if (!isNaN(d.getTime())) {
+                const yyyy = d.getFullYear();
+                const mm = String(d.getMonth() + 1).padStart(2, '0');
+                const dd = String(d.getDate()).padStart(2, '0');
+                row.Date = `${yyyy}-${mm}-${dd}`;
+              }
+            }
+            return applyAutoCalculations(row);
+          });
+          statusEl.textContent = `🟢 已連線 Google Sheet（共 ${allRecords.length} 筆手位紀錄）`;
+          statusEl.className = 'text-xs text-emerald-400';
+          updatePlayerDatalist();
+          if (allRecords.length > 0) {
+            const latestPlayer = allRecords[allRecords.length - 1].Name;
+            document.getElementById('searchInput').value = latestPlayer;
+            selectPlayer(latestPlayer);
+          }
+        } else {
+          throw new Error('資料格式錯誤');
+        }
+      } catch (err) {
+        statusEl.textContent = '🔴 連線失敗，請檢查 API 網址或試算表 Records 分頁名稱';
+        statusEl.className = 'text-xs text-red-400';
+        console.error(err);
+      }
+    }
+
+    function updatePlayerDatalist() {
+      const datalist = document.getElementById('playerList');
+      datalist.innerHTML = '';
+      const uniqueNames = [...new Set(allRecords.map(r => r.Name).filter(Boolean))];
+      uniqueNames.forEach(name => {
+        const opt = document.createElement('option');
+        opt.value = name;
+        datalist.appendChild(opt);
+      });
+    }
+
+    function selectPlayer(name) {
+      currentPlayerRecords = allRecords
+        .filter(r => String(r.Name).toLowerCase() === String(name).toLowerCase())
+        .sort((a, b) => String(b.Date).localeCompare(String(a.Date)));
+
+      const versionSelect = document.getElementById('versionSelect');
+      versionSelect.innerHTML = '';
+
+      if (currentPlayerRecords.length === 0) return;
+
+      currentPlayerRecords.forEach((rec, index) => {
+        const opt = document.createElement('option');
+        opt.value = index;
+        opt.textContent = index === 0 ? `${rec.Date || '無日期'} (最新手位)` : `${rec.Date || '無日期'} (舊紀錄)`;
+        versionSelect.appendChild(opt);
+      });
+
+      renderRecord(currentPlayerRecords[0], true);
+    }
+
+    function renderRecord(rec, isLatest) {
+      rec = applyAutoCalculations(rec);
+      activeRecord = rec;
+      document.getElementById('disp_HeaderName').textContent = rec.Name || '-';
+      const badge = document.getElementById('disp_RecordBadge');
+      if (isLatest) {
+        badge.textContent = `最新手位 (${rec.Date || ''})`;
+        badge.className = 'text-xs bg-emerald-600/80 px-3 py-1 rounded-full text-white font-semibold';
+      } else {
+        badge.textContent = `歷史舊檔 (${rec.Date || ''})`;
+        badge.className = 'text-xs bg-amber-600/80 px-3 py-1 rounded-full text-white font-semibold';
+      }
+
+      FIELDS.forEach(f => {
+        const el = document.getElementById('disp_' + f.key);
+        if (el) {
+          const val = rec[f.key];
+          el.textContent = (val !== undefined && val !== null && String(val).trim() !== '') ? val : '-';
+        }
+      });
+
+      renderPitchCross('pitchBox_M', rec.M_PitchSide, rec.M_PitchTop, 'val-orange');
+      renderPitchCross('pitchBox_R', rec.R_PitchSide, rec.R_PitchTop, 'val-orange');
+      renderPitchCross('pitchBox_Outer', rec.OuterSleeve_PitchX, rec.OuterSleeve_PitchY, 'val-blue');
+      renderPitchCross('pitchBox_T', rec.T_PitchX, rec.T_PitchY, 'val-orange');
+    }
+
+    function renderPitchCross(containerId, xVal, yVal, colorClass) {
+      const el = document.getElementById(containerId);
+      if (!el) return;
+
+      const xStr = (xVal !== undefined && xVal !== null) ? String(xVal).trim() : '';
+      const yStr = (yVal !== undefined && yVal !== null) ? String(yVal).trim() : '';
+      const xNum = parseFloat(xStr);
+      const yNum = parseFloat(yStr);
+
+      let leftVal = '', rightVal = '', topVal = '', botVal = '';
+
+      if (xStr !== '' && !isNaN(xNum)) {
+        if (xNum < 0) leftVal = xStr;
+        else rightVal = xStr;
+      }
+
+      if (yStr !== '' && !isNaN(yNum)) {
+        if (yNum < 0) botVal = yStr;
+        else topVal = yStr;
+      }
+
+      const emptyCell = '<div class="bg-[#2b2e33]/60 py-1.5"></div>';
+      const activeCell = (val) => `<div class="${colorClass} py-1.5 font-bold">${val}</div>`;
+
+      el.innerHTML = `
+        <div class="grid grid-cols-3 text-center text-xs border border-gray-600 rounded overflow-hidden">
+          ${emptyCell}
+          ${topVal ? activeCell(topVal) : emptyCell}
+          ${emptyCell}
+          ${leftVal ? activeCell(leftVal) : emptyCell}
+          <div class="bg-[#34373c] text-gray-200 py-1.5 flex items-center justify-center font-semibold border-x border-y border-gray-600">←↓Pitch↑→</div>
+          ${rightVal ? activeCell(rightVal) : emptyCell}
+          ${emptyCell}
+          ${botVal ? activeCell(botVal) : emptyCell}
+          ${emptyCell}
+        </div>
+      `;
+    }
+
+    function openApiModal() {
+      document.getElementById('apiModal').classList.remove('hidden');
+      document.getElementById('apiModal').classList.add('flex');
+    }
+    function closeApiModal() {
+      document.getElementById('apiModal').classList.add('hidden');
+      document.getElementById('apiModal').classList.remove('flex');
+    }
+    function saveApiUrl() {
+      const url = document.getElementById('apiUrlInput').value.trim();
+      if (!url) return alert('請輸入網址');
+      localStorage.setItem('pbes_api_url', url);
+      closeApiModal();
+      fetchRecords(url);
+    }
+
+    // 建立輸入表單並綁定即時自動換算監聽器
+    function buildFormInputs() {
+      const container = document.getElementById('dynamicFormFields');
+      container.innerHTML = FIELDS.map(f => {
+        if (f.readonly) {
+          return `
+            <div>
+              <label class="block text-amber-300 font-semibold mb-1">${f.label}</label>
+              <input type="text" name="${f.key}" id="form_${f.key}" readonly tabindex="-1"
+                class="w-full bg-[#121519] border border-gray-700 rounded px-2.5 py-1.5 text-amber-300 font-bold cursor-not-allowed select-none" />
+            </div>
+          `;
+        }
+        return `
+          <div>
+            <label class="block text-gray-300 mb-1">${f.label}</label>
+            <input type="text" name="${f.key}" id="form_${f.key}"
+              class="w-full bg-[#1a1f24] border border-gray-600 rounded px-2.5 py-1.5 text-white focus:outline-none focus:border-orange-500" />
+          </div>
+        `;
+      }).join('');
+
+      // 監聽分數與距離輸入，即時同步計算小數
+      const syncFormCalculations = () => {
+        const mBot = document.getElementById('form_M_HoleBot').value;
+        document.getElementById('form_M_HoleTop').value = fractionToDecimal(mBot);
+
+        const rBot = document.getElementById('form_R_HoleBot').value;
+        document.getElementById('form_R_HoleTop').value = fractionToDecimal(rBot);
+
+        const tTop = document.getElementById('form_T_HoleTop').value;
+        document.getElementById('form_T_HoleBot').value = fractionToDecimal(tTop);
+
+        const rem = parseFloat(document.getElementById('form_RemoveDistance').value);
+        const gap = parseFloat(document.getElementById('form_DrillTipGap').value);
+        if (!isNaN(rem) || !isNaN(gap)) {
+          document.getElementById('form_ActualRemoval').value = ((isNaN(rem) ? 0 : rem) + (isNaN(gap) ? 0 : gap)).toFixed(4);
+        } else {
+          document.getElementById('form_ActualRemoval').value = '';
+        }
+      };
+
+      ['form_M_HoleBot', 'form_R_HoleBot', 'form_T_HoleTop', 'form_RemoveDistance', 'form_DrillTipGap'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.addEventListener('input', syncFormCalculations);
+      });
+    }
+
+    function openNewRecordModal() {
+      const today = new Date().toISOString().split('T')[0];
+      FIELDS.forEach(f => {
+        const input = document.getElementById('form_' + f.key);
+        if (input) {
+          input.value = f.key === 'Date' ? today : (activeRecord[f.key] || '');
+        }
+      });
+      // 打開彈窗時立刻執行一次換算確保同步
+      document.getElementById('form_M_HoleBot').dispatchEvent(new Event('input'));
+      document.getElementById('newRecordModal').classList.remove('hidden');
+      document.getElementById('newRecordModal').classList.add('flex');
+    }
+
+    function closeNewRecordModal() {
+      document.getElementById('newRecordModal').classList.add('hidden');
+      document.getElementById('newRecordModal').classList.remove('flex');
+    }
+
+    document.getElementById('recordForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const apiUrl = getActiveApiUrl();
+
+      const btn = document.getElementById('submitRecordBtn');
+      btn.disabled = true;
+      btn.textContent = '儲存中...';
+
+      const formData = new FormData(e.target);
+      const payload = {};
+      formData.forEach((value, key) => { payload[key] = value.trim(); });
+      applyAutoCalculations(payload);
+
+      try {
+        await fetch(apiUrl, {
+          method: 'POST',
+          mode: 'no-cors',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        alert(`✅ 已成功儲存 ${payload.Name} (${payload.Date}) 的手位資料！`);
+        closeNewRecordModal();
+        setTimeout(() => fetchRecords(apiUrl), 1000);
+      } catch (err) {
+        alert('儲存時發生錯誤，請檢查網路連線。');
+        console.error(err);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '儲存到 Google Sheet';
+      }
+    });
+  </script>
+</body>
+</html>
