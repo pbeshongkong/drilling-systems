@@ -353,7 +353,7 @@
       <div class="flex justify-between items-center border-b border-gray-700 pb-3 mb-4">
         <div>
           <h2 class="text-lg font-bold text-white">+ 新增 / 更新球員手位紀錄</h2>
-          <p class="text-xs text-gray-400">🔒 標示「自動換算」的欄位已鎖定，只需輸入對應分數或距離，小數數值會即時自動同步。</p>
+          <p class="text-xs text-gray-400">🔒 標示「自動相減 / 自動相加 / 自動換算 / 自動計算」的欄位已鎖定，只需修改來源參數即可即時連動更新。</p>
         </div>
         <button onclick="closeNewRecordModal()" class="text-gray-400 hover:text-white text-xl font-bold cursor-pointer">✕</button>
       </div>
@@ -384,7 +384,7 @@
       { key: 'DrillTipSize', label: '橢圓鑽咀' },
       { key: 'OvalDegree', label: '橢圓角度' },
       { key: 'OvalWidth', label: '橢圓闊度' },
-      { key: 'RemoveDistance', label: '移除距離' },
+      { key: 'RemoveDistance', label: '移除距離 (🔒自動相減)', readonly: true },
       { key: 'DrillTipGap', label: '偏差距補償' },
       { key: 'ActualRemoval', label: '實際移除 (🔒自動相加)', readonly: true },
       { key: 'BallRemark', label: '球種備註 Ball Remark' },
@@ -417,10 +417,10 @@
       { key: 'T_HoleBot', label: '拇指孔小數 (🔒自動換算)', readonly: true },
       { key: 'T_PitchX', label: '拇指左右 Pitch (負左/正右)' },
       { key: 'T_PitchY', label: '拇指上下 Pitch (正上/負下)' },
-      { key: 'R2LH_X', label: 'R2LH X,C' },
-      { key: 'R2LH_Y', label: 'R2LH Y,C' },
-      { key: 'R2RH_X', label: 'R2RH X,C' },
-      { key: 'R2RH_Y', label: 'R2RH Y,C' }
+      { key: 'R2LH_X', label: 'R2LH X,C (🔒自動計算)', readonly: true },
+      { key: 'R2LH_Y', label: 'R2LH Y,C (🔒自動計算)', readonly: true },
+      { key: 'R2RH_X', label: 'R2RH X,C (🔒自動計算)', readonly: true },
+      { key: 'R2RH_Y', label: 'R2RH Y,C (🔒自動計算)', readonly: true }
     ];
 
     const SAMPLE_DATA = [{
@@ -439,13 +439,12 @@
     let currentPlayerRecords = [];
     let activeRecord = SAMPLE_DATA[0];
 
-    // 核心分數轉小數計算器（支援 31/32、1-1/32、1 1/32、1" 等格式）
+    // 核心分數轉小數計算器
     function fractionToDecimal(raw) {
       if (raw === undefined || raw === null) return '';
       let str = String(raw).replace(/"/g, '').trim();
       if (!str) return '';
 
-      // 處理帶分數，例如 "1-1/32" 或 "1 1/32"
       let whole = 0;
       let fracPart = str;
       const mixedMatch = str.match(/^(-?\d+)[\s-]+(\d+\/\d+)$/);
@@ -472,7 +471,7 @@
       return !isNaN(numVal) ? numVal.toFixed(4) : '';
     }
 
-    // 自動套用所有衍生小數欄位（確保讀取與顯示永遠同步）
+    // 自動套用所有衍生欄位（分數轉小數 + 移除距離 + 實際移除 + R2LH/R2RH 三角函數座標）
     function applyAutoCalculations(rec) {
       const mDec = fractionToDecimal(rec.M_HoleBot);
       if (mDec) rec.M_HoleTop = mDec;
@@ -483,10 +482,35 @@
       const tDec = fractionToDecimal(rec.T_HoleTop);
       if (tDec) rec.T_HoleBot = tDec;
 
+      // 自動計算 Remove Distance = Oval Width - Drill Tip Size
+      const ovalW = parseFloat(rec.OvalWidth);
+      const tipSize = parseFloat(rec.DrillTipSize);
+      if (!isNaN(ovalW) && !isNaN(tipSize)) {
+        rec.RemoveDistance = (ovalW - tipSize).toFixed(4);
+      }
+
+      // 自動計算 Actual Removal = Remove Distance + Drill Tip Gap
       const rem = parseFloat(rec.RemoveDistance);
       const gap = parseFloat(rec.DrillTipGap);
+      let actualRemVal = NaN;
       if (!isNaN(rem) || !isNaN(gap)) {
-        rec.ActualRemoval = ((isNaN(rem) ? 0 : rem) + (isNaN(gap) ? 0 : gap)).toFixed(4);
+        actualRemVal = (isNaN(rem) ? 0 : rem) + (isNaN(gap) ? 0 : gap);
+        rec.ActualRemoval = actualRemVal.toFixed(4);
+      }
+
+      // 自動計算 R2LH / R2RH 座標
+      const x0 = parseFloat(rec.T_PitchX);
+      const y0 = parseFloat(rec.T_PitchY);
+      const deg = parseFloat(rec.OvalDegree);
+      if (!isNaN(x0) && !isNaN(y0) && !isNaN(deg) && !isNaN(actualRemVal)) {
+        const rad = deg * Math.PI / 180;
+        const dHalf = actualRemVal / 2;
+        const dx = dHalf * Math.cos(rad);
+        const dy = dHalf * Math.sin(rad);
+        rec.R2LH_X = (x0 - dx).toFixed(4);
+        rec.R2LH_Y = (y0 + dy).toFixed(4);
+        rec.R2RH_X = (x0 + dx).toFixed(4);
+        rec.R2RH_Y = (y0 - dy).toFixed(4);
       }
       return rec;
     }
@@ -673,7 +697,6 @@
       fetchRecords(url);
     }
 
-    // 建立輸入表單並綁定即時自動換算監聽器
     function buildFormInputs() {
       const container = document.getElementById('dynamicFormFields');
       container.innerHTML = FIELDS.map(f => {
@@ -695,27 +718,51 @@
         `;
       }).join('');
 
-      // 監聽分數與距離輸入，即時同步計算小數
+      // 監聽所有來源欄位，即時同步所有自動欄位
       const syncFormCalculations = () => {
-        const mBot = document.getElementById('form_M_HoleBot').value;
-        document.getElementById('form_M_HoleTop').value = fractionToDecimal(mBot);
+        document.getElementById('form_M_HoleTop').value = fractionToDecimal(document.getElementById('form_M_HoleBot').value);
+        document.getElementById('form_R_HoleTop').value = fractionToDecimal(document.getElementById('form_R_HoleBot').value);
+        document.getElementById('form_T_HoleBot').value = fractionToDecimal(document.getElementById('form_T_HoleTop').value);
 
-        const rBot = document.getElementById('form_R_HoleBot').value;
-        document.getElementById('form_R_HoleTop').value = fractionToDecimal(rBot);
-
-        const tTop = document.getElementById('form_T_HoleTop').value;
-        document.getElementById('form_T_HoleBot').value = fractionToDecimal(tTop);
+        const ovalW = parseFloat(document.getElementById('form_OvalWidth').value);
+        const tipSize = parseFloat(document.getElementById('form_DrillTipSize').value);
+        if (!isNaN(ovalW) && !isNaN(tipSize)) {
+          document.getElementById('form_RemoveDistance').value = (ovalW - tipSize).toFixed(4);
+        } else {
+          document.getElementById('form_RemoveDistance').value = '';
+        }
 
         const rem = parseFloat(document.getElementById('form_RemoveDistance').value);
         const gap = parseFloat(document.getElementById('form_DrillTipGap').value);
+        let actualRemVal = NaN;
         if (!isNaN(rem) || !isNaN(gap)) {
-          document.getElementById('form_ActualRemoval').value = ((isNaN(rem) ? 0 : rem) + (isNaN(gap) ? 0 : gap)).toFixed(4);
+          actualRemVal = (isNaN(rem) ? 0 : rem) + (isNaN(gap) ? 0 : gap);
+          document.getElementById('form_ActualRemoval').value = actualRemVal.toFixed(4);
         } else {
           document.getElementById('form_ActualRemoval').value = '';
         }
+
+        const x0 = parseFloat(document.getElementById('form_T_PitchX').value);
+        const y0 = parseFloat(document.getElementById('form_T_PitchY').value);
+        const deg = parseFloat(document.getElementById('form_OvalDegree').value);
+        if (!isNaN(x0) && !isNaN(y0) && !isNaN(deg) && !isNaN(actualRemVal)) {
+          const rad = deg * Math.PI / 180;
+          const dHalf = actualRemVal / 2;
+          const dx = dHalf * Math.cos(rad);
+          const dy = dHalf * Math.sin(rad);
+          document.getElementById('form_R2LH_X').value = (x0 - dx).toFixed(4);
+          document.getElementById('form_R2LH_Y').value = (y0 + dy).toFixed(4);
+          document.getElementById('form_R2RH_X').value = (x0 + dx).toFixed(4);
+          document.getElementById('form_R2RH_Y').value = (y0 - dy).toFixed(4);
+        } else {
+          document.getElementById('form_R2LH_X').value = '';
+          document.getElementById('form_R2LH_Y').value = '';
+          document.getElementById('form_R2RH_X').value = '';
+          document.getElementById('form_R2RH_Y').value = '';
+        }
       };
 
-      ['form_M_HoleBot', 'form_R_HoleBot', 'form_T_HoleTop', 'form_RemoveDistance', 'form_DrillTipGap'].forEach(id => {
+      ['form_M_HoleBot', 'form_R_HoleBot', 'form_T_HoleTop', 'form_OvalWidth', 'form_DrillTipSize', 'form_DrillTipGap', 'form_T_PitchX', 'form_T_PitchY', 'form_OvalDegree'].forEach(id => {
         const el = document.getElementById(id);
         if (el) el.addEventListener('input', syncFormCalculations);
       });
@@ -729,7 +776,6 @@
           input.value = f.key === 'Date' ? today : (activeRecord[f.key] || '');
         }
       });
-      // 打開彈窗時立刻執行一次換算確保同步
       document.getElementById('form_M_HoleBot').dispatchEvent(new Event('input'));
       document.getElementById('newRecordModal').classList.remove('hidden');
       document.getElementById('newRecordModal').classList.add('flex');
