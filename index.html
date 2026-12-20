@@ -46,7 +46,7 @@
       <div class="w-10 h-10 rounded-lg bg-orange-600 flex items-center justify-center font-bold text-xl text-white shadow">🎳</div>
       <div>
         <h1 class="text-lg font-bold text-white leading-tight">PBES-Shatin 鑽孔參數查詢系統</h1>
-        <p class="text-xs text-gray-400" id="connectionStatus">⏳ 正在連線 Google Sheet...</p>
+        <p class="text-xs text-gray-400" id="connectionStatus">⏳ 正在準備系統...</p>
       </div>
     </div>
 
@@ -370,6 +370,7 @@
 
   <script>
     const DEFAULT_API_URL = 'https://script.google.com/macros/s/AKfycbxdQcOxkVhMasaU76yH8ax4Iw5w9Fp54NmJNuUIUKSGKxwIHscQLGm98BacbLgBERg0/exec';
+    const CACHE_KEY = 'pbes_cached_records_v1';
 
     // readonly: true 代表該欄位由公式自動計算並鎖定不可手動修改
     const FIELDS = [
@@ -482,14 +483,12 @@
       const tDec = fractionToDecimal(rec.T_HoleTop);
       if (tDec) rec.T_HoleBot = tDec;
 
-      // 自動計算 Remove Distance = Oval Width - Drill Tip Size
       const ovalW = parseFloat(rec.OvalWidth);
       const tipSize = parseFloat(rec.DrillTipSize);
       if (!isNaN(ovalW) && !isNaN(tipSize)) {
         rec.RemoveDistance = (ovalW - tipSize).toFixed(4);
       }
 
-      // 自動計算 Actual Removal = Remove Distance + Drill Tip Gap
       const rem = parseFloat(rec.RemoveDistance);
       const gap = parseFloat(rec.DrillTipGap);
       let actualRemVal = NaN;
@@ -498,7 +497,6 @@
         rec.ActualRemoval = actualRemVal.toFixed(4);
       }
 
-      // 自動計算 R2LH / R2RH 座標
       const x0 = parseFloat(rec.T_PitchX);
       const y0 = parseFloat(rec.T_PitchY);
       const deg = parseFloat(rec.OvalDegree);
@@ -525,8 +523,32 @@
       buildFormInputs();
       const apiUrl = getActiveApiUrl();
       document.getElementById('apiUrlInput').value = apiUrl;
-      renderRecord(applyAutoCalculations({ ...SAMPLE_DATA[0] }), true);
-      fetchRecords(apiUrl);
+
+      // 優先讀取本地快取（秒開體驗）
+      let hasCache = false;
+      try {
+        const cached = localStorage.getItem(CACHE_KEY);
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            allRecords = parsed;
+            hasCache = true;
+            updatePlayerDatalist();
+            const latestPlayer = allRecords[allRecords.length - 1].Name;
+            document.getElementById('searchInput').value = latestPlayer;
+            selectPlayer(latestPlayer);
+          }
+        }
+      } catch (e) {
+        console.warn('快取讀取略過:', e);
+      }
+
+      if (!hasCache) {
+        renderRecord(applyAutoCalculations({ ...SAMPLE_DATA[0] }), true);
+      }
+
+      // 背景靜默同步最新 Google Sheet 資料
+      fetchRecords(apiUrl, hasCache);
 
       document.getElementById('searchInput').addEventListener('input', (e) => {
         const val = e.target.value.trim().toLowerCase();
@@ -546,14 +568,21 @@
       });
     });
 
-    async function fetchRecords(url) {
+    async function fetchRecords(url, isBackground = false) {
       const statusEl = document.getElementById('connectionStatus');
-      statusEl.textContent = '⏳ 正在從 Google Sheet 同步資料...';
-      statusEl.className = 'text-xs text-yellow-400';
+      if (isBackground) {
+        statusEl.textContent = `⚡ 已秒開快取（共 ${allRecords.length} 筆）· 背景同步中...`;
+        statusEl.className = 'text-xs text-cyan-400';
+      } else {
+        statusEl.textContent = '⏳ 正在從 Google Sheet 同步資料...';
+        statusEl.className = 'text-xs text-yellow-400';
+      }
+
       try {
         const res = await fetch(url, { method: 'GET', redirect: 'follow' });
         const json = await res.json();
         if (json.status === 'success' && Array.isArray(json.data)) {
+          const prevSearch = document.getElementById('searchInput').value.trim();
           allRecords = json.data.map(row => {
             if (row.Date && String(row.Date).includes('T')) {
               const d = new Date(row.Date);
@@ -566,20 +595,34 @@
             }
             return applyAutoCalculations(row);
           });
+
+          // 寫入本地快取，供下次秒開使用
+          try {
+            localStorage.setItem(CACHE_KEY, JSON.stringify(allRecords));
+          } catch (e) {
+            console.warn('快取寫入失敗:', e);
+          }
+
           statusEl.textContent = `🟢 已連線 Google Sheet（共 ${allRecords.length} 筆手位紀錄）`;
           statusEl.className = 'text-xs text-emerald-400';
           updatePlayerDatalist();
+
           if (allRecords.length > 0) {
-            const latestPlayer = allRecords[allRecords.length - 1].Name;
-            document.getElementById('searchInput').value = latestPlayer;
-            selectPlayer(latestPlayer);
+            // 若使用者已經在查某位球員，同步後保留在該球員畫面，否則顯示最新一筆
+            const targetPlayer = (prevSearch && allRecords.some(r => String(r.Name).toLowerCase() === prevSearch.toLowerCase()))
+              ? prevSearch
+              : allRecords[allRecords.length - 1].Name;
+            document.getElementById('searchInput').value = targetPlayer;
+            selectPlayer(targetPlayer);
           }
         } else {
           throw new Error('資料格式錯誤');
         }
       } catch (err) {
-        statusEl.textContent = '🔴 連線失敗，請檢查 API 網址或試算表 Records 分頁名稱';
-        statusEl.className = 'text-xs text-red-400';
+        statusEl.textContent = isBackground
+          ? `⚠️ 離線模式（顯示快取 ${allRecords.length} 筆）`
+          : '🔴 連線失敗，請檢查 API 網址或試算表 Records 分頁名稱';
+        statusEl.className = isBackground ? 'text-xs text-amber-400' : 'text-xs text-red-400';
         console.error(err);
       }
     }
@@ -694,7 +737,7 @@
       if (!url) return alert('請輸入網址');
       localStorage.setItem('pbes_api_url', url);
       closeApiModal();
-      fetchRecords(url);
+      fetchRecords(url, false);
     }
 
     function buildFormInputs() {
@@ -718,7 +761,6 @@
         `;
       }).join('');
 
-      // 監聽所有來源欄位，即時同步所有自動欄位
       const syncFormCalculations = () => {
         document.getElementById('form_M_HoleTop').value = fractionToDecimal(document.getElementById('form_M_HoleBot').value);
         document.getElementById('form_R_HoleTop').value = fractionToDecimal(document.getElementById('form_R_HoleBot').value);
@@ -808,7 +850,7 @@
         });
         alert(`✅ 已成功儲存 ${payload.Name} (${payload.Date}) 的手位資料！`);
         closeNewRecordModal();
-        setTimeout(() => fetchRecords(apiUrl), 1000);
+        setTimeout(() => fetchRecords(apiUrl, true), 1000);
       } catch (err) {
         alert('儲存時發生錯誤，請檢查網路連線。');
         console.error(err);
